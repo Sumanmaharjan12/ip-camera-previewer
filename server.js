@@ -15,7 +15,7 @@ function isBlockedIp(ip) {
   if (ip === '::1' || ip === '127.0.0.1' || ip.startsWith('127.')) return true;
   if (ip.startsWith('169.254.') || ip.startsWith('fe80:')) return true;
   if (ip.startsWith('0.')) return true;
-  if (ip.startsWith('10.') || ip.startsWith('192.168.')) return false; // Allow local networks for local node execution
+  if (ip.startsWith('10.') || ip.startsWith('192.168.')) return false;
   if (ip.startsWith('172.')) {
     const parts = ip.split('.');
     const second = parseInt(parts[1], 10);
@@ -107,7 +107,7 @@ const server = http.createServer((req, res) => {
     dns.lookup(hostname, (err, address) => {
       if (err || isBlockedIp(address)) {
         res.writeHead(403, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Blocked or unreachable host' }));
+        res.end(JSON.stringify({ error: 'Blocked or unreachable host', code: 'unreachable' }));
         return;
       }
 
@@ -127,71 +127,126 @@ const server = http.createServer((req, res) => {
         try {
           const client = targetUrl.protocol === 'https:' ? https : http;
           
-          if (camUser || camPass) {
-            try {
-              const fetcher = new DigestFetch(camUser, camPass, { algorithm: 'md5', basic: true });
-              const response = await fetcher.fetch(targetUrlStr, {
-                timeout: 10000,
-                headers: { 'User-Agent': 'IP-Camera-Proxy' }
-              });
-              
-              if (response.status === 401 || response.status === 403) {
-                cleanup();
-                if (!res.headersSent) {
-                  res.writeHead(401, { 'Content-Type': 'application/json' });
-                  res.end(JSON.stringify({ error: 'Camera authentication failed' }));
-                }
-                return;
-              }
-
-              if (!response.ok) {
-                cleanup();
-                if (!res.headersSent) {
-                  res.writeHead(response.status, { 'Content-Type': 'application/json' });
-                  res.end(JSON.stringify({ error: 'Camera returned error status ' + response.status }));
-                }
-                return;
-              }
-
-              const contentType = response.headers.get('content-type') || 'multipart/x-mixed-replace';
-              if (!res.headersSent) {
-                res.writeHead(200, {
-                  'Content-Type': contentType,
-                  'Cache-Control': 'no-cache, no-store, must-revalidate',
-                  'Pragma': 'no-cache',
-                  'Expires': '0'
+          const attemptRequest = async (authType) => {
+            return new Promise((resolve, reject) => {
+              if (authType === 'digest' && camUser) {
+                (async () => {
+                  try {
+                    const fetcher = new DigestFetch(camUser, camPass, { algorithm: 'md5', basic: false });
+                    const response = await fetcher.fetch(targetUrlStr, {
+                      timeout: 10000,
+                      headers: { 'User-Agent': 'IP-Camera-Proxy' }
+                    });
+                    resolve({ type: 'fetch', response });
+                  } catch (ex) {
+                    reject(ex);
+                  }
+                })();
+              } else if (authType === 'basic' && camUser) {
+                (async () => {
+                  try {
+                    const fetcher = new DigestFetch(camUser, camPass, { algorithm: 'md5', basic: true });
+                    const response = await fetcher.fetch(targetUrlStr, {
+                      timeout: 10000,
+                      headers: { 'User-Agent': 'IP-Camera-Proxy' }
+                    });
+                    resolve({ type: 'fetch', response });
+                  } catch (ex) {
+                    reject(ex);
+                  }
+                })();
+              } else {
+                const proxyReq = client.get(targetUrlStr, { timeout: 10000 }, (proxyRes) => {
+                  resolve({ type: 'http', res: proxyRes });
                 });
+                proxyReq.on('error', (err) => reject(err));
+                req.on('close', () => { proxyReq.destroy(); });
               }
+            });
+          };
 
-              const reader = response.body.getReader();
-              const pump = async () => {
-                while (true) {
-                  const { done, value } = await reader.read();
-                  if (done || isClosed) break;
-                  res.write(value);
-                }
-                cleanup();
-                res.end();
-              };
-              pump().catch(() => { cleanup(); res.end(); });
-            } catch (digestErr) {
-              cleanup();
-              if (!res.headersSent) {
-                res.writeHead(504, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ error: 'Camera timeout or connection error' }));
-              }
+          let result;
+          try {
+            result = await attemptRequest(null);
+          } catch (e) {
+            cleanup();
+            if (!res.headersSent) {
+              res.writeHead(504, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify({ error: 'Camera took too long to respond.', code: 'timeout' }));
             }
-          } else {
-            const proxyReq = client.get(targetUrlStr, { timeout: 10000 }, (proxyRes) => {
-              if (proxyRes.statusCode === 401 || proxyRes.statusCode === 403) {
+            return;
+          }
+
+          if (result.type === 'http') {
+            const proxyRes = result.res;
+            if (proxyRes.statusCode === 401 || proxyRes.statusCode === 403) {
+              const wwwAuth = proxyRes.headers['www-authenticate'] || '';
+              proxyRes.destroy();
+              
+              if (camUser) {
+                let preferredAuth = 'digest';
+                if (wwwAuth.toLowerCase().includes('basic') && !wwwAuth.toLowerCase().includes('digest')) {
+                  preferredAuth = 'basic';
+                }
+                try {
+                  const retryResult = await attemptRequest(preferredAuth);
+                  if (retryResult.type === 'fetch') {
+                    const resp = retryResult.response;
+                    if (resp.status === 401 || resp.status === 403) {
+                      cleanup();
+                      if (!res.headersSent) {
+                        res.writeHead(401, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ error: 'Wrong username or password', code: 'auth_failed' }));
+                      }
+                      return;
+                    }
+                    if (!resp.ok) {
+                      cleanup();
+                      if (!res.headersSent) {
+                        res.writeHead(resp.status, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({ error: 'Camera returned error status ' + resp.status }));
+                      }
+                      return;
+                    }
+                    const contentType = resp.headers.get('content-type') || 'multipart/x-mixed-replace';
+                    if (!res.headersSent) {
+                      res.writeHead(200, {
+                        'Content-Type': contentType,
+                        'Cache-Control': 'no-cache, no-store, must-revalidate',
+                        'Pragma': 'no-cache',
+                        'Expires': '0'
+                      });
+                    }
+                    const reader = resp.body.getReader();
+                    const pump = async () => {
+                      while (true) {
+                        const { done, value } = await reader.read();
+                        if (done || isClosed) break;
+                        res.write(value);
+                      }
+                      cleanup();
+                      res.end();
+                    };
+                    pump().catch(() => { cleanup(); res.end(); });
+                    return;
+                  }
+                } catch (retryErr) {
+                  cleanup();
+                  if (!res.headersSent) {
+                    res.writeHead(401, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ error: 'Wrong username or password', code: 'auth_failed' }));
+                  }
+                  return;
+                }
+              } else {
                 cleanup();
                 if (!res.headersSent) {
                   res.writeHead(401, { 'Content-Type': 'application/json' });
-                  res.end(JSON.stringify({ error: 'Camera authentication required' }));
+                  res.end(JSON.stringify({ error: 'Wrong username or password', code: 'auth_failed' }));
                 }
-                proxyRes.destroy();
                 return;
               }
+            } else {
               if (!res.headersSent) {
                 res.writeHead(proxyRes.statusCode, {
                   'Content-Type': proxyRes.headers['content-type'] || 'multipart/x-mixed-replace',
@@ -200,26 +255,51 @@ const server = http.createServer((req, res) => {
               }
               proxyRes.pipe(res);
               proxyRes.on('end', cleanup);
-            });
-
-            proxyReq.on('error', () => {
+            }
+          } else {
+            const resp = result.response;
+            if (resp.status === 401 || resp.status === 403) {
               cleanup();
               if (!res.headersSent) {
-                res.writeHead(504, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ error: 'Camera timeout or unreachable' }));
+                res.writeHead(401, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Wrong username or password', code: 'auth_failed' }));
               }
-            });
-
-            req.on('close', () => {
-              proxyReq.destroy();
+              return;
+            }
+            if (!resp.ok) {
               cleanup();
-            });
+              if (!res.headersSent) {
+                res.writeHead(resp.status, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Camera returned error status ' + resp.status }));
+              }
+              return;
+            }
+            const contentType = resp.headers.get('content-type') || 'multipart/x-mixed-replace';
+            if (!res.headersSent) {
+              res.writeHead(200, {
+                'Content-Type': contentType,
+                'Cache-Control': 'no-cache, no-store, must-revalidate',
+                'Pragma': 'no-cache',
+                'Expires': '0'
+              });
+            }
+            const reader = resp.body.getReader();
+            const pump = async () => {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done || isClosed) break;
+                res.write(value);
+              }
+              cleanup();
+              res.end();
+            };
+            pump().catch(() => { cleanup(); res.end(); });
           }
         } catch (e) {
           cleanup();
           if (!res.headersSent) {
-            res.writeHead(500, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'Proxy request failed' }));
+            res.writeHead(504, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Camera took too long to respond.', code: 'timeout' }));
           }
         }
       };
