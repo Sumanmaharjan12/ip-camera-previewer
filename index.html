@@ -1,1 +1,465 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>IP Camera Preview Tool</title><script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script><style>:root {--bg-color: #0f172a;--card-bg: #1e293b;--border-color: #334155;--text-color: #f8fafc;--text-muted: #94a3b8;--accent-color: #3b82f6;--accent-hover: #2563eb;--danger-color: #ef4444;--danger-hover: #dc2626;--success-color: #22c55e;--warning-color: #f59e0b;}* {box-sizing: border-box;margin: 0;padding: 0;}body {font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;background-color: var(--bg-color);color: var(--text-color);line-height: 1.5;min-height: 100vh;display: flex;flex-direction: column;}header {background-color: var(--card-bg);border-bottom: 1px solid var(--border-color);padding: 1rem 1.5rem;display: flex;justify-content: space-between;align-items: center;}header h1 {font-size: 1.25rem;font-weight: 600;display: flex;align-items: center;gap: 0.5rem;}header h1 svg {width: 24px;height: 24px;stroke: var(--accent-color);fill: none;stroke-width: 2;}main {flex: 1;max-width: 1400px;width: 100%;margin: 0 auto;padding: 1.5rem;display: grid;grid-template-columns: 420px 1fr;gap: 1.5rem;align-items: start;}@media (max-width: 1024px) {main {grid-template-columns: 1fr;}}.card {background-color: var(--card-bg);border: 1px solid var(--border-color);border-radius: 0.75rem;padding: 1.5rem;}form {display: flex;flex-direction: column;gap: 1rem;}.form-group {display: flex;flex-direction: column;gap: 0.375rem;}label {font-size: 0.875rem;font-weight: 500;color: var(--text-muted);}input[type="text"], input[type="number"], select {width: 100%;background-color: var(--bg-color);border: 1px solid var(--border-color);border-radius: 0.5rem;padding: 0.625rem 0.875rem;color: var(--text-color);font-size: 0.9375rem;}input:focus, select:focus {outline: none;border-color: var(--accent-color);}.btn-group {display: flex;gap: 0.75rem;margin-top: 0.5rem;}button.btn {flex: 1;padding: 0.75rem 1rem;border-radius: 0.5rem;font-size: 0.9375rem;font-weight: 500;cursor: pointer;border: none;transition: background-color 0.15s ease, opacity 0.15s ease;}button.btn-primary {background-color: var(--accent-color);color: white;}button.btn-primary:hover {background-color: var(--accent-hover);}button.btn-danger {background-color: var(--danger-color);color: white;}button.btn-danger:hover {background-color: var(--danger-hover);}button.btn-secondary {background-color: var(--border-color);color: var(--text-color);}button.btn-secondary:hover {background-color: #475569;}button.btn:disabled {opacity: 0.5;cursor: not-allowed;}.preview-container {display: flex;flex-direction: column;gap: 1rem;height: 100%;}.status-bar {display: flex;align-items: center;justify-content: space-between;background-color: var(--bg-color);border: 1px solid var(--border-color);border-radius: 0.5rem;padding: 0.75rem 1rem;font-size: 0.9375rem;}.status-indicator {display: flex;align-items: center;gap: 0.5rem;font-weight: 500;}.dot {width: 8px;height: 8px;border-radius: 50%;background-color: var(--text-muted);}.video-box {position: relative;width: 100%;padding-top: 56.25%;background-color: #000;border: 1px solid var(--border-color);border-radius: 0.5rem;overflow: hidden;display: flex;align-items: center;justify-content: center;}.video-box img, .video-box video {position: absolute;top: 0;left: 0;width: 100%;height: 100%;object-fit: contain;}.placeholder-content {position: absolute;display: flex;flex-direction: column;align-items: center;justify-content: center;gap: 0.5rem;color: var(--text-muted);text-align: center;padding: 1rem;background-color: var(--bg-color);width: 100%;height: 100%;}.placeholder-content svg {width: 48px;height: 48px;stroke: var(--text-muted);fill: none;stroke-width: 1.5;}.alert-box {background-color: rgba(239, 68, 68, 0.1);border: 1px solid rgba(239, 68, 68, 0.3);color: #fca5a5;padding: 0.75rem;border-radius: 0.5rem;font-size: 0.875rem;display: none;margin-top: 0.5rem;}</style></head><body><header><h1><svg viewBox="0 0 24 24"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>IP Camera Preview</h1></header><main><div class="card"><form id="camForm"><div class="form-group"><label for="videoUrl">Video URL</label><input type="text" id="videoUrl" placeholder="http://192.168.1.100:8080/video" required></div><div class="form-group"><label for="streamType">Stream type</label><select id="streamType"><option value="auto">Auto-detect</option><option value="mjpeg">MJPEG</option><option value="snapshot">Snapshot (auto-refresh)</option><option value="hls">HLS (.m3u8)</option><option value="mp4">MP4/WebM</option></select></div><div class="form-group" id="refreshGroup" style="display: none;"><label for="refreshInterval">Refresh interval (ms)</label><input type="number" id="refreshInterval" value="1000" min="100"></div><div id="alertBox" class="alert-box"></div><div class="btn-group"><button type="submit" id="connectBtn" class="btn btn-primary">Connect</button><button type="button" id="stopBtn" class="btn btn-danger" disabled>Stop</button></div><div class="btn-group"><button type="button" id="fullscreenBtn" class="btn btn-secondary" disabled>Fullscreen</button></div></form></div><div class="card preview-container"><div class="status-bar"><div class="status-indicator"><span id="statusDot" class="dot"></span><span>Status: <strong id="statusText">Idle</strong></span></div></div><div class="video-box" id="videoBox"><div class="placeholder-content" id="placeholderContent"><svg viewBox="0 0 24 24"><path d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg><span>Enter URL and connect to preview camera</span></div></div></div></div><script>const videoUrlInput = document.getElementById('videoUrl');const streamTypeSelect = document.getElementById('streamType');const refreshGroup = document.getElementById('refreshGroup');const refreshIntervalInput = document.getElementById('refreshInterval');const camForm = document.getElementById('camForm');const connectBtn = document.getElementById('connectBtn');const stopBtn = document.getElementById('stopBtn');const fullscreenBtn = document.getElementById('fullscreenBtn');const videoBox = document.getElementById('videoBox');const placeholderContent = document.getElementById('placeholderContent');const statusText = document.getElementById('statusText');const statusDot = document.getElementById('statusDot');const alertBox = document.getElementById('alertBox');let currentMediaElement = null;let hlsInstance = null;let snapshotTimer = null;let consecutiveErrors = 0;function setStatus(state, text) {statusText.textContent = text;switch(state) {case 'idle':statusDot.style.backgroundColor = 'var(--text-muted)';break;case 'connecting':statusDot.style.backgroundColor = 'var(--warning-color)';break;case 'live':statusDot.style.backgroundColor = 'var(--success-color)';break;case 'stopped':statusDot.style.backgroundColor = 'var(--text-muted)';break;case 'error':statusDot.style.backgroundColor = 'var(--danger-color)';break;}}function showAlert(msg) {if (msg) {alertBox.textContent = msg;alertBox.style.display = 'block';} else {alertBox.textContent = '';alertBox.style.display = 'none';}}streamTypeSelect.addEventListener('change', () => {if (streamTypeSelect.value === 'snapshot') {refreshGroup.style.display = 'flex';} else {refreshGroup.style.display = 'none';}});function cleanup() {if (snapshotTimer) {clearInterval(snapshotTimer);snapshotTimer = null;}if (hlsInstance) {hlsInstance.destroy();hlsInstance = null;}if (currentMediaElement) {currentMediaElement.remove();currentMediaElement = null;}consecutiveErrors = 0;}stopBtn.addEventListener('click', () => {cleanup();if (!videoBox.contains(placeholderContent)) {videoBox.appendChild(placeholderContent);}setStatus('stopped', 'Stopped');connectBtn.disabled = false;stopBtn.disabled = true;fullscreenBtn.disabled = true;showAlert('');});fullscreenBtn.addEventListener('click', () => {const target = currentMediaElement || videoBox;if (target.requestFullscreen) {target.requestFullscreen();} else if (target.webkitRequestFullscreen) {target.webkitRequestFullscreen();} else if (target.msRequestFullscreen) {target.msRequestFullscreen();}});camForm.addEventListener('submit', (e) => {e.preventDefault();cleanup();showAlert('');const rawUrl = videoUrlInput.value.trim();if (!rawUrl) return;// Validation checksif (rawUrl.startsWith('rtsp://')) {setStatus('error', 'Error - RTSP not supported');showAlert('Browsers can\'t play RTSP directly. Use the camera\'s HTTP (MJPEG, snapshot or HLS) URL instead.');return;}if (window.location.protocol === 'https:' && rawUrl.startsWith('http://')) {setStatus('error', 'Error - Insecure content blocked');showAlert('Blocked: HTTPS pages can\'t load HTTP camera links. Open this page from a file on your computer or from http://.');return;}if (/^https?:\/\/[^\/]*:[^\/]*@/.test(rawUrl)) {showAlert('Warning: Modern browsers block embedded credentials in URLs. If the stream fails, open the camera URL once in a new tab to log in.');}setStatus('connecting', 'Connecting...');connectBtn.disabled = true;stopBtn.disabled = false;fullscreenBtn.disabled = false;if (placeholderContent.parentNode === videoBox) {placeholderContent.remove();}let type = streamTypeSelect.value;if (type === 'auto') {const lower = rawUrl.toLowerCase();if (lower.includes('.m3u8')) {type = 'hls';} else if (lower.includes('.mp4') || lower.includes('.webm')) {type = 'mp4';} else if (lower.includes('mjpg') || lower.includes('mjpeg') || lower.includes('video')) {type = 'mjpeg';} else if (lower.includes('snapshot') || lower.includes('.jpg') || lower.includes('.jpeg')) {type = 'snapshot';} else {type = 'mjpeg';}}if (type === 'mjpeg') {const img = document.createElement('img');img.alt = 'Camera Stream';img.onload = () => {setStatus('live', 'Live');consecutiveErrors = 0;};img.onerror = () => {consecutiveErrors++;if (consecutiveErrors >= 3 || statusText.textContent !== 'Live') {setStatus('error', 'Error - Could not load stream');showAlert('Could not load the stream. Check the URL, that the camera is on the same network, and that the camera allows HTTP streaming.');}};img.src = rawUrl;videoBox.appendChild(img);currentMediaElement = img;} else if (type === 'snapshot') {const img = document.createElement('img');img.alt = 'Camera Snapshot';const interval = parseInt(refreshIntervalInput.value, 10) || 1000;const loadSnapshot = () => {const testImg = new Image();const separator = rawUrl.includes('?') ? '&' : '?';testImg.onload = () => {img.src = `${rawUrl}${separator}t=${Date.now()}`;setStatus('live', 'Live');consecutiveErrors = 0;};testImg.onerror = () => {consecutiveErrors++;if (consecutiveErrors >= 3) {setStatus('error', 'Error - Failed repeatedly');showAlert('Could not load the stream. Check the URL, that the camera is on the same network, and that the camera allows HTTP streaming.');}};testImg.src = `${rawUrl}${separator}t=${Date.now()}`;};loadSnapshot();snapshotTimer = setInterval(loadSnapshot, interval);videoBox.appendChild(img);currentMediaElement = img;} else if (type === 'hls') {const video = document.createElement('video');video.controls = true;video.autoplay = true;video.muted = true;video.playsInline = true;if (Hls.isSupported()) {hlsInstance = new Hls();hlsInstance.loadSource(rawUrl);hlsInstance.attachMedia(video);hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {video.play().catch(() => {});setStatus('live', 'Live');});hlsInstance.on(Hls.Events.ERROR, (event, data) => {if (data.fatal) {setStatus('error', 'Error - HLS load failed');showAlert('Could not load the stream. Check the URL, that the camera is on the same network, and that the camera allows HTTP streaming.');}}); } else if (video.canPlayType('application/vnd.apple.mpegurl')) {video.src = rawUrl;video.addEventListener('loadedmetadata', () => {video.play().catch(() => {});setStatus('live', 'Live');});video.addEventListener('error', () => {setStatus('error', 'Error - HLS load failed');showAlert('Could not load the stream. Check the URL, that the camera is on the same network, and that the camera allows HTTP streaming.');});} else {setStatus('error', 'Error - HLS not supported');showAlert('HLS is not supported in this browser.');}videoBox.appendChild(video);currentMediaElement = video;} else if (type === 'mp4') {const video = document.createElement('video');video.controls = true;video.autoplay = true;video.muted = true;video.playsInline = true;video.src = rawUrl;video.addEventListener('loadeddata', () => {setStatus('live', 'Live');});video.addEventListener('error', () => {setStatus('error', 'Error - Could not load media');showAlert('Could not load the stream. Check the URL, that the camera is on the same network, and that the camera allows HTTP streaming.');});videoBox.appendChild(video);currentMediaElement = video;}});</script></body></html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>IP Camera Preview Tool</title>
+<style>
+:root {
+  --bg-color: #0f172a;
+  --card-bg: #1e293b;
+  --border-color: #334155;
+  --text-color: #f8fafc;
+  --text-muted: #94a3b8;
+  --accent-color: #3b82f6;
+  --accent-hover: #2563eb;
+  --danger-color: #ef4444;
+  --danger-hover: #dc2626;
+  --success-color: #22c55e;
+  --warning-color: #f59e0b;
+}
+* {box-sizing:border-box;margin:0;padding:0;}
+body {font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;background-color:var(--bg-color);color:var(--text-color);min-height:100vh;display:flex;flex-direction:column;}
+header {background-color:var(--card-bg);border-bottom:1px solid var(--border-color);padding:1rem 1.5rem;display:flex;justify-content:center;align-items:center;}
+header h1 {font-size:1.5rem;}
+main {flex:1;max-width:1400px;width:100%;margin:0 auto;padding:1.5rem;display:grid;grid-template-columns:420px 1fr;gap:1.5rem;}
+@media (max-width:1024px){main{grid-template-columns:1fr;}}
+.card {background-color:var(--card-bg);border:1px solid var(--border-color);border-radius:0.75rem;padding:1.5rem;}
+form {display:flex;flex-direction:column;gap:1rem;}
+.form-group {display:flex;flex-direction:column;gap:0.375rem;}
+label {font-size:0.875rem;font-weight:500;color:var(--text-muted);}
+input[type=text],input[type=password],input[type=number],select {width:100%;background-color:var(--bg-color);border:1px solid var(--border-color);border-radius:0.5rem;padding:0.625rem 0.875rem;color:var(--text-color);font-size:0.9375rem;}
+input:focus,select:focus {outline:none;border-color:var(--accent-color);}
+button {cursor:pointer;border:none;border-radius:0.5rem;padding:0.75rem 1rem;font-size:0.9375rem;font-weight:500;transition:background-color 0.15s ease,opacity 0.15s ease;}
+button:disabled{opacity:0.5;cursor:not-allowed;}
+.btn-primary{background-color:var(--accent-color);color:white;}
+.btn-primary:hover{background-color:var(--accent-hover);}
+.btn-danger{background-color:var(--danger-color);color:white;}
+.btn-danger:hover{background-color:var(--danger-hover);}
+.btn-secondary{background-color:var(--border-color);color:var(--text-color);}
+.btn-secondary:hover{background-color:#475569;}
+.btn-group{display:flex;gap:0.75rem;}
+.status-bar{display:flex;align-items:center;justify-content:space-between;background-color:var(--bg-color);border:1px solid var(--border-color);border-radius:0.5rem;padding:0.75rem 1rem;font-size:0.9375rem;}
+.status-indicator{display:flex;align-items:center;gap:0.5rem;font-weight:500;}
+.dot{width:8px;height:8px;border-radius:50%;background-color:var(--text-muted);}
+.video-box{position:relative;width:100%;padding-top:56.25%;background-color:#000;border:1px solid var(--border-color);border-radius:0.5rem;overflow:hidden;display:flex;align-items:center;justify-content:center;}
+.video-box img,.video-box video{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:contain;}
+.placeholder-content{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.5rem;color:var(--text-muted);text-align:center;padding:1rem;background-color:var(--bg-color);width:100%;height:100%;}
+.alert-box{background-color:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);color:#fca5a5;padding:0.75rem;border-radius:0.5rem;font-size:0.875rem;display:none;margin-top:0.5rem;}
+.tip-box{background-color:rgba(59,130,246,0.1);border:1px solid rgba(59,130,246,0.3);color:#93c5fd;padding:0.75rem;border-radius:0.5rem;font-size:0.875rem;margin-top:0.5rem;}
+</style>
+</head>
+<body>
+<header><h1>IP Camera Preview</h1></header>
+<main>
+  <div class="card">
+    <form id="camForm">
+      <div class="form-group">
+        <label for="brandSelect">Camera brand / model</label>
+        <select id="brandSelect" required></select>
+      </div>
+      <div class="form-group" id="modeGroup" style="display:none;">
+        <label for="modeSelect">Stream mode</label>
+        <select id="modeSelect" required></select>
+      </div>
+      <div class="form-group" id="ipGroup" style="display:none;">
+        <label for="ipInput">Camera IP address</label>
+        <input type="text" id="ipInput" placeholder="e.g. 192.168.1.100" required>
+      </div>
+      <div class="form-group" id="portGroup" style="display:none;">
+        <label for="portInput">Port</label>
+        <input type="number" id="portInput" min="1" placeholder="Port (optional)">
+      </div>
+      <div class="form-group" id="userGroup" style="display:none;">
+        <label for="userInput">Username</label>
+        <input type="text" id="userInput" placeholder="Username">
+      </div>
+      <div class="form-group" id="passGroup" style="display:none;">
+        <label for="passInput">Password</label>
+        <div style="position:relative;">
+          <input type="password" id="passInput" placeholder="Password" style="width:100%;padding-right:2.5rem;">
+          <button type="button" id="togglePass" style="position:absolute;right:0;top:0;height:100%;border:none;background:none;color:var(--text-muted);padding:0 0.5rem;cursor:pointer;">Show</button>
+        </div>
+      </div>
+      <div class="form-group" id="channelGroup" style="display:none;">
+        <label for="channelInput">Channel</label>
+        <input type="number" id="channelInput" min="1" value="1">
+      </div>
+      <div class="form-group" id="refreshGroup" style="display:none;">
+        <label for="refreshInput">Refresh interval (ms)</label>
+        <input type="number" id="refreshInput" min="100" value="1000">
+      </div>
+      <div class="form-group" id="generatedGroup" style="display:none;">
+        <label for="generatedUrl">Generated URL</label>
+        <div style="display:flex;gap:0.5rem;">
+          <input type="text" id="generatedUrl" readonly style="flex:1;">
+          <button type="button" id="copyBtn" class="btn btn-secondary">Copy</button>
+        </div>
+        <div style="margin-top:0.25rem;">
+          <input type="checkbox" id="editManualChk">
+          <label for="editManualChk">Edit manually</label>
+        </div>
+      </div>
+      <div class="form-group" id="customUrlGroup" style="display:none;">
+        <label for="customUrlInput">Custom URL</label>
+        <input type="text" id="customUrlInput" placeholder="Enter full http URL">
+      </div>
+      <div id="alertBox" class="alert-box"></div>
+      <div class="tip-box" id="passwordTip">Passwords in the URL are visible in the address. Use only on a trusted network.</div>
+      <div class="tip-box" id="loginTip" style="display:none;">Your browser may show a login popup. Enter the camera username and password there.</div>
+      <div class="tip-box" id="rtspTip" style="display:none;">This camera only offers RTSP, which browsers can't play. Use a camera with MJPEG or snapshot support, or a streaming server such as go2rtc.</div>
+      <div class="btn-group">
+        <button type="submit" id="connectBtn" class="btn btn-primary">Connect</button>
+        <button type="button" id="stopBtn" class="btn btn-danger" disabled>Stop</button>
+      </div>
+      <div class="btn-group">
+        <button type="button" id="fullscreenBtn" class="btn btn-secondary" disabled>Fullscreen</button>
+      </div>
+    </form>
+  </div>
+  <div class="card preview-container">
+    <div class="status-bar">
+      <div class="status-indicator">
+        <span id="statusDot" class="dot"></span>
+        <span>Status: <strong id="statusText">Idle</strong></span>
+      </div>
+    </div>
+    <div class="video-box" id="videoBox">
+      <div class="placeholder-content" id="placeholderContent">
+        <svg viewBox="0 0 24 24" width="48" height="48" stroke="var(--text-muted)" fill="none" stroke-width="1.5"><path d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+        <span>Enter URL and connect to preview camera</span>
+      </div>
+    </div>
+  </div>
+</main>
+<script>
+// Preset definitions
+const presets = {
+  "Generic MJPEG": {
+    modes: ["Live"],
+    live: "http://IP:PORT/video",
+    defaultPort: "80",
+    auth: false,
+    channel: false
+  },
+  "IP Webcam": {
+    modes: ["Live", "Snapshot"],
+    live: "http://IP:8080/video",
+    snapshot: "http://IP:8080/shot.jpg",
+    defaultPort: "8080",
+    auth: false,
+    channel: false
+  },
+  "ESP32-CAM": {
+    modes: ["Live", "Snapshot"],
+    live: "http://IP:81/stream",
+    snapshot: "http://IP/capture",
+    defaultPort: "81",
+    auth: false,
+    channel: false
+  },
+  "Axis": {
+    modes: ["Live", "Snapshot"],
+    live: "http://IP/axis-cgi/mjpg/video.cgi",
+    snapshot: "http://IP/axis-cgi/jpg/image.cgi",
+    defaultPort: "",
+    auth: false,
+    channel: false,
+    tip: true
+  },
+  "Dahua / Amcrest": {
+    modes: ["Live", "Snapshot"],
+    live: "http://IP/cgi-bin/mjpg/video.cgi?channel=CH&subtype=1",
+    snapshot: "http://IP/cgi-bin/snapshot.cgi?channel=CH",
+    defaultPort: "",
+    auth: false,
+    channel: true,
+    tip: true
+  },
+  "Hikvision": {
+    modes: ["Live", "Snapshot"],
+    live: "http://IP/ISAPI/Streaming/channels/CH02/httppreview",
+    snapshot: "http://IP/ISAPI/Streaming/channels/CH01/picture",
+    defaultPort: "",
+    auth: false,
+    channel: true,
+    tip: true
+  },
+  "Reolink": {
+    modes: ["Snapshot"],
+    snapshot: "http://IP/cgi-bin/api.cgi?cmd=Snap&channel=0&rs=abc&user=USER&password=PASS",
+    defaultPort: "",
+    auth: true,
+    channel: false
+  },
+  "Foscam": {
+    modes: ["Live", "Snapshot"],
+    live: "http://IP:88/cgi-bin/CGIStream.cgi?cmd=GetMJStream&usr=USER&pwd=PASS",
+    snapshot: "http://IP:88/cgi-bin/CGIProxy.fcgi?cmd=snapPicture2&usr=USER&pwd=PASS",
+    defaultPort: "88",
+    auth: true,
+    channel: false
+  },
+  "TP-Link Tapo": {
+    modes: [],
+    note: true
+  },
+  "Custom URL": {
+    modes: ["Live", "Snapshot"],
+    custom: true
+  }
+};
+
+// DOM elements
+const brandSelect = document.getElementById('brandSelect');
+const modeSelect = document.getElementById('modeSelect');
+const ipInput = document.getElementById('ipInput');
+const portInput = document.getElementById('portInput');
+const userInput = document.getElementById('userInput');
+const passInput = document.getElementById('passInput');
+const togglePass = document.getElementById('togglePass');
+const channelInput = document.getElementById('channelInput');
+const refreshInput = document.getElementById('refreshInput');
+const generatedUrl = document.getElementById('generatedUrl');
+const editManualChk = document.getElementById('editManualChk');
+const copyBtn = document.getElementById('copyBtn');
+const connectBtn = document.getElementById('connectBtn');
+const stopBtn = document.getElementById('stopBtn');
+const fullscreenBtn = document.getElementById('fullscreenBtn');
+const videoBox = document.getElementById('videoBox');
+const placeholderContent = document.getElementById('placeholderContent');
+const statusText = document.getElementById('statusText');
+const statusDot = document.getElementById('statusDot');
+const alertBox = document.getElementById('alertBox');
+const passwordTip = document.getElementById('passwordTip');
+const loginTip = document.getElementById('loginTip');
+const rtspTip = document.getElementById('rtspTip');
+const camForm = document.getElementById('camForm');
+
+let currentMedia = null;
+let snapshotTimer = null;
+let consecutiveErrors = 0;
+let manualEdit = false;
+
+function populateBrandOptions(){
+  const brands = Object.keys(presets);
+  brands.forEach(b=>{
+    const opt=document.createElement('option');
+    opt.value=b;opt.textContent=b;brandSelect.appendChild(opt);
+  });
+}
+
+function resetFormVisibility(){
+  document.getElementById('modeGroup').style.display='none';
+  document.getElementById('ipGroup').style.display='none';
+  document.getElementById('portGroup').style.display='none';
+  document.getElementById('userGroup').style.display='none';
+  document.getElementById('passGroup').style.display='none';
+  document.getElementById('channelGroup').style.display='none';
+  document.getElementById('refreshGroup').style.display='none';
+  document.getElementById('generatedGroup').style.display='none';
+  document.getElementById('customUrlGroup').style.display='none';
+  passwordTip.style.display='none';
+  loginTip.style.display='none';
+  rtspTip.style.display='none';
+}
+
+function updateForm(){
+  resetFormVisibility();
+  const brand = brandSelect.value;
+  const preset = presets[brand];
+  if(!preset) return;
+  if(preset.note){
+    rtspTip.style.display='block';
+    return;
+  }
+  // Mode dropdown
+  if(preset.modes && preset.modes.length>0){
+    modeSelect.innerHTML='';
+    preset.modes.forEach(m=>{const o=document.createElement('option');o.value=m;o.textContent=m;modeSelect.appendChild(o);});
+    document.getElementById('modeGroup').style.display='block';
+  }
+  // Show common fields
+  document.getElementById('ipGroup').style.display='block';
+  document.getElementById('portGroup').style.display='block';
+  if(preset.defaultPort){portInput.value=preset.defaultPort;} else {portInput.value='';}
+  if(preset.auth){
+    document.getElementById('userGroup').style.display='block';
+    document.getElementById('passGroup').style.display='block';
+    passwordTip.style.display='block';
+  }
+  if(preset.channel){document.getElementById('channelGroup').style.display='block';}
+  // Generated URL always shown (except custom URL case where we use custom input)
+  if(preset.custom){
+    document.getElementById('customUrlGroup').style.display='block';
+    document.getElementById('generatedGroup').style.display='none';
+  } else {
+    document.getElementById('generatedGroup').style.display='block';
+    document.getElementById('customUrlGroup').style.display='none';
+  }
+  // Login tip for certain brands
+  if(preset.tip){loginTip.style.display='block';}
+  // Refresh interval only for Snapshot mode (will be toggled later)
+  updateRefreshVisibility();
+  generateUrl();
+}
+
+function updateRefreshVisibility(){
+  const mode = modeSelect.value;
+  if(mode==='Snapshot'){
+    document.getElementById('refreshGroup').style.display='block';
+  } else {
+    document.getElementById('refreshGroup').style.display='none';
+  }
+}
+
+function encodeIfNeeded(str){
+  return encodeURIComponent(str);
+}
+
+function generateUrl(){
+  if(manualEdit) return; // do not overwrite when user edits manually
+  const brand = brandSelect.value;
+  const preset = presets[brand];
+  if(!preset) return;
+  if(preset.custom){
+    generatedUrl.value = '';
+    return;
+  }
+  const mode = modeSelect.value;
+  const ip = ipInput.value.trim();
+  const port = portInput.value.trim();
+  const user = userInput.value.trim();
+  const pass = passInput.value;
+  const channel = channelInput.value.trim()||'1';
+  let template = '';
+  if(mode==='Live') template = preset.live || '';
+  else if(mode==='Snapshot') template = preset.snapshot || '';
+  if(!template){generatedUrl.value='';return;}
+  let url = template.replace('IP', ip);
+  if(url.includes('PORT')) url = url.replace('PORT', port||preset.defaultPort||'');
+  if(url.includes('USER')) url = url.replace('USER', encodeIfNeeded(user));
+  if(url.includes('PASS')) url = url.replace('PASS', encodeIfNeeded(pass));
+  if(url.includes('CH')) url = url.replace('CH', channel);
+  generatedUrl.value = url;
+}
+
+function setStatus(state, text){
+  statusText.textContent=text;
+  switch(state){
+    case 'idle': statusDot.style.backgroundColor='var(--text-muted)';break;
+    case 'connecting': statusDot.style.backgroundColor='var(--warning-color)';break;
+    case 'live': statusDot.style.backgroundColor='var(--success-color)';break;
+    case 'stopped': statusDot.style.backgroundColor='var(--text-muted)';break;
+    case 'error': statusDot.style.backgroundColor='var(--danger-color)';break;
+  }
+}
+
+function showAlert(msg){
+  if(msg){alertBox.textContent=msg;alertBox.style.display='block';}
+  else {alertBox.textContent='';alertBox.style.display='none';}
+}
+
+function cleanup(){
+  if(snapshotTimer){clearInterval(snapshotTimer);snapshotTimer=null;}
+  if(currentMedia){currentMedia.remove();currentMedia=null;}
+  consecutiveErrors=0;
+}
+
+function startPreview(){
+  const url = generatedUrl.value.trim();
+  if(!url) return;
+  // HTTPS block warning
+  if(window.location.protocol==='https:' && url.startsWith('http://')){
+    setStatus('error','Error');
+    showAlert("Blocked: HTTPS pages can't load HTTP camera links. Download this page and open it from your computer.");
+    return;
+  }
+  setStatus('connecting','Connecting...');
+  const mode = modeSelect.value;
+  // Remove placeholder
+  if(placeholderContent.parentNode===videoBox){placeholderContent.remove();}
+  if(mode==='Live'){
+    const img=document.createElement('img');
+    img.alt='Camera Stream';
+    img.onload=()=>{setStatus('live','Live');consecutiveErrors=0;};
+    img.onerror=()=>{consecutiveErrors++;if(consecutiveErrors>=3){setStatus('error','Error');showAlert('Could not load. Check the IP, that this device is on the same network as the camera, and that HTTP/MJPEG is enabled in the camera settings.');}}
+    img.src=url;
+    videoBox.appendChild(img);
+    currentMedia=img;
+  } else if(mode==='Snapshot'){
+    const img=document.createElement('img');
+    img.alt='Camera Snapshot';
+    const interval=parseInt(refreshInput.value,10)||1000;
+    const loadSnap=()=>{
+      const test=new Image();
+      const sep=url.includes('?')?'&':'?';
+      test.onload=()=>{img.src=url+sep+"t="+Date.now();setStatus('live','Live');consecutiveErrors=0;};
+      test.onerror=()=>{consecutiveErrors++;if(consecutiveErrors>=3){setStatus('error','Error');showAlert('Could not load. Check the IP, that this device is on the same network as the camera, and that HTTP/MJPEG is enabled in the camera settings.');}};
+      test.src=url+sep+"t="+Date.now();
+    };
+    loadSnap();
+    snapshotTimer=setInterval(loadSnap,interval);
+    videoBox.appendChild(img);
+    currentMedia=img;
+  }
+}
+
+// Event listeners
+brandSelect.addEventListener('change',()=>{updateForm();});
+modeSelect.addEventListener('change',()=>{updateRefreshVisibility();generateUrl();});
+[ipInput,portInput,userInput,passInput,channelInput,refreshInput].forEach(el=>{
+  el.addEventListener('input',generateUrl);
+});
+editManualChk.addEventListener('change',()=>{
+  manualEdit=editManualChk.checked;
+  generatedUrl.readOnly=!manualEdit;
+  if(!manualEdit) generateUrl();
+});
+copyBtn.addEventListener('click',()=>{navigator.clipboard.writeText(generatedUrl.value).catch(()=>{});});
+
+togglePass.addEventListener('click',()=>{
+  if(passInput.type==='password'){
+    passInput.type='text';
+    togglePass.textContent='Hide';
+  } else {
+    passInput.type='password';
+    togglePass.textContent='Show';
+  }
+});
+
+camForm.addEventListener('submit',e=>{
+  e.preventDefault();
+  cleanup();
+  showAlert('');
+  startPreview();
+  connectBtn.disabled=true;
+  stopBtn.disabled=false;
+  fullscreenBtn.disabled=false;
+});
+
+stopBtn.addEventListener('click',()=>{
+  cleanup();
+  if(!videoBox.contains(placeholderContent)) videoBox.appendChild(placeholderContent);
+  setStatus('stopped','Stopped');
+  connectBtn.disabled=false;
+  stopBtn.disabled=true;
+  fullscreenBtn.disabled=true;
+  showAlert('');
+});
+
+fullscreenBtn.addEventListener('click',()=>{
+  const target=currentMedia||videoBox;
+  if(target.requestFullscreen){target.requestFullscreen();}
+  else if(target.webkitRequestFullscreen){target.webkitRequestFullscreen();}
+  else if(target.msRequestFullscreen){target.msRequestFullscreen();}
+});
+
+// Initial population
+populateBrandOptions();
+brandSelect.selectedIndex=0;
+updateForm();
+setStatus('idle','Idle');
+</script>
+</body>
+</html>
