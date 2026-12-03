@@ -77,16 +77,17 @@ button:disabled{opacity:0.5;cursor:not-allowed;}
         <label for="portInput">Port</label>
         <input type="number" id="portInput" min="1" placeholder="Port (optional)">
       </div>
-      <div class="form-group" id="userGroup" style="display:none;">
-        <label for="userInput">Username</label>
-        <input type="text" id="userInput" placeholder="Username">
+      <div class="form-group" id="userGroup">
+        <label for="userInput">Username (ID)</label>
+        <input type="text" id="userInput" placeholder="Username" autocomplete="off">
       </div>
-      <div class="form-group" id="passGroup" style="display:none;">
+      <div class="form-group" id="passGroup">
         <label for="passInput">Password</label>
         <div style="position:relative;">
           <input type="password" id="passInput" placeholder="Password" style="width:100%;padding-right:2.5rem;">
           <button type="button" id="togglePass" style="position:absolute;right:0;top:0;height:100%;border:none;background:none;color:var(--text-muted);padding:0 0.5rem;cursor:pointer;">Show</button>
         </div>
+        <div style="font-size:0.75rem;color:var(--text-muted);margin-top:0.25rem;">Leave empty if your camera has no login.</div>
       </div>
       <div class="form-group" id="channelGroup" style="display:none;">
         <label for="channelInput">Channel</label>
@@ -102,14 +103,19 @@ button:disabled{opacity:0.5;cursor:not-allowed;}
           <input type="text" id="generatedUrl" readonly style="flex:1;">
           <button type="button" id="copyBtn" class="btn btn-secondary">Copy</button>
         </div>
-        <div style="margin-top:0.25rem;">
-          <input type="checkbox" id="editManualChk">
-          <label for="editManualChk">Edit manually</label>
+        <div style="margin-top:0.25rem;display:flex;gap:1rem;align-items:center;">
+          <div>
+            <input type="checkbox" id="editManualChk">
+            <label for="editManualChk">Edit manually</label>
+          </div>
         </div>
       </div>
       <div class="form-group" id="customUrlGroup" style="display:none;">
         <label for="customUrlInput">Custom URL</label>
         <input type="text" id="customUrlInput" placeholder="Enter full http URL">
+      </div>
+      <div class="form-group">
+        <label><input type="checkbox" id="clearPassChk" checked> Clear password on stop</label>
       </div>
       <div id="alertBox" class="alert-box"></div>
       <div class="tip-box" id="mixedContentTip" style="display:none;">
@@ -120,8 +126,13 @@ button:disabled{opacity:0.5;cursor:not-allowed;}
         </div>
       </div>
       <div class="tip-box" id="proxyNoteTip" style="display:none;">A hosted proxy can only reach cameras that are reachable from the internet. For cameras on 192.168.x.x, run this project on your own computer.</div>
-      <div class="tip-box" id="passwordTip">Passwords in the URL are visible in the address. Use only on a trusted network.</div>
-      <div class="tip-box" id="loginTip" style="display:none;">Your browser may show a login popup. Enter the camera username and password there.</div>
+      <div class="tip-box" id="proxySecurityTip" style="display:none;">Your password is sent only to this server's proxy to log in to the camera. It is not saved.</div>
+      <div class="tip-box" id="browserLoginTip" style="display:none;">
+        This camera uses a browser login. Open the camera address once in a new tab, log in there, then press Connect.
+        <div style="margin-top:0.5rem;">
+          <a href="#" id="openTabLink" target="_blank" class="btn btn-secondary" style="display:inline-block;padding:0.375rem 0.75rem;font-size:0.875rem;text-decoration:none;">Open camera in new tab</a>
+        </div>
+      </div>
       <div class="tip-box" id="rtspTip" style="display:none;">This camera only offers RTSP, which browsers can't play. Use a camera with MJPEG or snapshot support, or a streaming server such as go2rtc.</div>
       <div class="btn-group">
         <button type="submit" id="connectBtn" class="btn btn-primary">Connect</button>
@@ -153,7 +164,6 @@ const presets = {
     modes: ["Live"],
     live: "http://IP:PORT/video",
     defaultPort: "80",
-    auth: false,
     channel: false
   },
   "IP Webcam": {
@@ -161,7 +171,6 @@ const presets = {
     live: "http://IP:8080/video",
     snapshot: "http://IP:8080/shot.jpg",
     defaultPort: "8080",
-    auth: false,
     channel: false
   },
   "ESP32-CAM": {
@@ -169,7 +178,6 @@ const presets = {
     live: "http://IP:81/stream",
     snapshot: "http://IP/capture",
     defaultPort: "81",
-    auth: false,
     channel: false
   },
   "Axis": {
@@ -177,33 +185,26 @@ const presets = {
     live: "http://IP/axis-cgi/mjpg/video.cgi",
     snapshot: "http://IP/axis-cgi/jpg/image.cgi",
     defaultPort: "",
-    auth: false,
-    channel: false,
-    tip: true
+    channel: false
   },
   "Dahua / Amcrest": {
     modes: ["Live", "Snapshot"],
     live: "http://IP/cgi-bin/mjpg/video.cgi?channel=CH&subtype=1",
     snapshot: "http://IP/cgi-bin/snapshot.cgi?channel=CH",
     defaultPort: "",
-    auth: false,
-    channel: true,
-    tip: true
+    channel: true
   },
   "Hikvision": {
     modes: ["Live", "Snapshot"],
     live: "http://IP/ISAPI/Streaming/channels/CH02/httppreview",
     snapshot: "http://IP/ISAPI/Streaming/channels/CH01/picture",
     defaultPort: "",
-    auth: false,
-    channel: true,
-    tip: true
+    channel: true
   },
   "Reolink": {
     modes: ["Snapshot"],
     snapshot: "http://IP/cgi-bin/api.cgi?cmd=Snap&channel=0&rs=abc&user=USER&password=PASS",
     defaultPort: "",
-    auth: true,
     channel: false
   },
   "Foscam": {
@@ -211,7 +212,6 @@ const presets = {
     live: "http://IP:88/cgi-bin/CGIStream.cgi?cmd=GetMJStream&usr=USER&pwd=PASS",
     snapshot: "http://IP:88/cgi-bin/CGIProxy.fcgi?cmd=snapPicture2&usr=USER&pwd=PASS",
     defaultPort: "88",
-    auth: true,
     channel: false
   },
   "TP-Link Tapo": {
@@ -237,6 +237,7 @@ const refreshInput = document.getElementById('refreshInput');
 const generatedUrl = document.getElementById('generatedUrl');
 const editManualChk = document.getElementById('editManualChk');
 const copyBtn = document.getElementById('copyBtn');
+const clearPassChk = document.getElementById('clearPassChk');
 const connectBtn = document.getElementById('connectBtn');
 const stopBtn = document.getElementById('stopBtn');
 const fullscreenBtn = document.getElementById('fullscreenBtn');
@@ -245,8 +246,9 @@ const placeholderContent = document.getElementById('placeholderContent');
 const statusText = document.getElementById('statusText');
 const statusDot = document.getElementById('statusDot');
 const alertBox = document.getElementById('alertBox');
-const passwordTip = document.getElementById('passwordTip');
-const loginTip = document.getElementById('loginTip');
+const proxySecurityTip = document.getElementById('proxySecurityTip');
+const browserLoginTip = document.getElementById('browserLoginTip');
+const openTabLink = document.getElementById('openTabLink');
 const rtspTip = document.getElementById('rtspTip');
 const mixedContentTip = document.getElementById('mixedContentTip');
 const proxyNoteTip = document.getElementById('proxyNoteTip');
@@ -259,6 +261,8 @@ let snapshotTimer = null;
 let consecutiveErrors = 0;
 let manualEdit = false;
 let proxyAvailable = false;
+let cleanGeneratedUrl = '';
+let rawGeneratedUrlWithPass = '';
 
 async function checkProxyHealth() {
   try {
@@ -273,7 +277,6 @@ async function checkProxyHealth() {
     proxyAvailable = false;
   }
   if (!proxyAvailable) {
-    // Hide proxy option or disable
     for (let i = 0; i < connModeSelect.options.length; i++) {
       if (connModeSelect.options[i].value === 'proxy') {
         connModeSelect.options[i].disabled = true;
@@ -298,10 +301,16 @@ function updateConnModeUI() {
   const mode = connModeSelect.value;
   if (mode === 'proxy') {
     proxyNoteTip.style.display = 'block';
-    passwordTip.style.display = 'none';
+    proxySecurityTip.style.display = 'block';
+    browserLoginTip.style.display = 'none';
   } else {
     proxyNoteTip.style.display = 'none';
-    passwordTip.style.display = 'block';
+    proxySecurityTip.style.display = 'none';
+    const brand = brandSelect.value;
+    const preset = presets[brand];
+    if (preset && !preset.custom && !preset.note && !preset.live?.includes('USER') && !preset.snapshot?.includes('USER')) {
+      browserLoginTip.style.display = 'block';
+    }
   }
   checkMixedContentWarning();
 }
@@ -331,13 +340,11 @@ function resetFormVisibility(){
   document.getElementById('modeGroup').style.display='none';
   document.getElementById('ipGroup').style.display='none';
   document.getElementById('portGroup').style.display='none';
-  document.getElementById('userGroup').style.display='none';
-  document.getElementById('passGroup').style.display='none';
   document.getElementById('channelGroup').style.display='none';
   document.getElementById('refreshGroup').style.display='none';
   document.getElementById('generatedGroup').style.display='none';
   document.getElementById('customUrlGroup').style.display='none';
-  loginTip.style.display='none';
+  browserLoginTip.style.display='none';
   rtspTip.style.display='none';
 }
 
@@ -358,10 +365,6 @@ function updateForm(){
   document.getElementById('ipGroup').style.display='block';
   document.getElementById('portGroup').style.display='block';
   if(preset.defaultPort){portInput.value=preset.defaultPort;} else {portInput.value='';}
-  if(preset.auth || connModeSelect.value === 'proxy'){
-    document.getElementById('userGroup').style.display='block';
-    document.getElementById('passGroup').style.display='block';
-  }
   if(preset.channel){document.getElementById('channelGroup').style.display='block';}
   if(preset.custom){
     document.getElementById('customUrlGroup').style.display='block';
@@ -370,7 +373,7 @@ function updateForm(){
     document.getElementById('generatedGroup').style.display='block';
     document.getElementById('customUrlGroup').style.display='none';
   }
-  if(preset.tip){loginTip.style.display='block';}
+  updateConnModeUI();
   updateRefreshVisibility();
   generateUrl();
 }
@@ -395,6 +398,8 @@ function generateUrl(){
   if(!preset) return;
   if(preset.custom){
     generatedUrl.value = '';
+    cleanGeneratedUrl = '';
+    rawGeneratedUrlWithPass = '';
     checkMixedContentWarning();
     return;
   }
@@ -407,13 +412,40 @@ function generateUrl(){
   let template = '';
   if(mode==='Live') template = preset.live || '';
   else if(mode==='Snapshot') template = preset.snapshot || '';
-  if(!template){generatedUrl.value='';checkMixedContentWarning();return;}
-  let url = template.replace('IP', ip);
-  if(url.includes('PORT')) url = url.replace('PORT', port||preset.defaultPort||'');
-  if(url.includes('USER')) url = url.replace('USER', encodeIfNeeded(user));
-  if(url.includes('PASS')) url = url.replace('PASS', encodeIfNeeded(pass));
-  if(url.includes('CH')) url = url.replace('CH', channel);
-  generatedUrl.value = url;
+  if(!template){
+    generatedUrl.value='';
+    cleanGeneratedUrl = '';
+    rawGeneratedUrlWithPass = '';
+    checkMixedContentWarning();
+    return;
+  }
+
+  let urlWithPass = template.replace('IP', ip);
+  if(urlWithPass.includes('PORT')) urlWithPass = urlWithPass.replace('PORT', port||preset.defaultPort||'');
+  if(urlWithPass.includes('USER')) urlWithPass = urlWithPass.replace('USER', encodeIfNeeded(user));
+  if(urlWithPass.includes('PASS')) urlWithPass = urlWithPass.replace('PASS', encodeIfNeeded(pass));
+  if(urlWithPass.includes('CH')) urlWithPass = urlWithPass.replace('CH', channel);
+  rawGeneratedUrlWithPass = urlWithPass;
+
+  let urlMasked = template.replace('IP', ip || 'IP');
+  if(urlMasked.includes('PORT')) urlMasked = urlMasked.replace('PORT', port||preset.defaultPort||'PORT');
+  if(urlMasked.includes('USER')) urlMasked = urlMasked.replace('USER', user ? encodeIfNeeded(user) : 'USER');
+  if(urlMasked.includes('PASS')) urlMasked = urlMasked.replace('PASS', pass ? '***' : 'PASS');
+  if(urlMasked.includes('CH')) urlMasked = urlMasked.replace('CH', channel);
+  generatedUrl.value = urlMasked;
+  cleanGeneratedUrl = urlMasked;
+
+  if (openTabLink) {
+    let cleanTabUrl = urlWithPass;
+    if (cleanTabUrl.includes('user=')) {
+      cleanTabUrl = cleanTabUrl.replace(/user=[^&]*/, 'user=' + encodeIfNeeded(user));
+      cleanTabUrl = cleanTabUrl.replace(/password=[^&]*/, 'password=' + encodeIfNeeded(pass));
+      cleanTabUrl = cleanTabUrl.replace(/usr=[^&]*/, 'usr=' + encodeIfNeeded(user));
+      cleanTabUrl = cleanTabUrl.replace(/pwd=[^&]*/, 'pwd=' + encodeIfNeeded(pass));
+    }
+    openTabLink.href = cleanTabUrl;
+  }
+
   checkMixedContentWarning();
 }
 
@@ -445,19 +477,19 @@ function getActiveUrl() {
   if (preset && preset.custom) {
     return document.getElementById('customUrlInput').value.trim();
   }
-  return generatedUrl.value.trim();
+  return rawGeneratedUrlWithPass || generatedUrl.value.trim();
 }
 
-function startPreview(){
+async function startPreview(){
   const rawUrl = getActiveUrl();
   if(!rawUrl) return;
 
   const connMode = connModeSelect.value;
   let finalUrl = rawUrl;
+  const user = userInput.value.trim();
+  const pass = passInput.value;
 
   if (connMode === 'proxy') {
-    const user = userInput.value.trim();
-    const pass = passInput.value;
     const params = new URLSearchParams();
     params.set('url', rawUrl);
     if (user) params.set('user', user);
@@ -475,11 +507,57 @@ function startPreview(){
   const mode = modeSelect.value;
   if(placeholderContent.parentNode===videoBox){placeholderContent.remove();}
 
-  if(mode==='Live'){
+  if(connMode === 'proxy') {
+    try {
+      const testRes = await fetch(finalUrl, { method: 'HEAD' });
+      if (testRes.status === 401) {
+        const errData = await testRes.json().catch(() => ({}));
+        setStatus('error','Error');
+        showAlert(errData.error || 'Wrong username or password');
+        userInput.focus();
+        if(!videoBox.contains(placeholderContent)) videoBox.appendChild(placeholderContent);
+        connectBtn.disabled=false;
+        stopBtn.disabled=true;
+        fullscreenBtn.disabled=true;
+        return;
+      }
+    } catch (e) {}
+  }
+
+  if(mode==='Live'||!mode){
     const img=document.createElement('img');
     img.alt='Camera Stream';
     img.onload=()=>{setStatus('live','Live');consecutiveErrors=0;};
-    img.onerror=()=>{consecutiveErrors++;if(consecutiveErrors>=3){setStatus('error','Error');showAlert('Could not load. Check camera connectivity, credentials, and network settings.');}}
+    img.onerror=async ()=>{
+      consecutiveErrors++;
+      if(consecutiveErrors>=2){
+        if (connMode === 'proxy') {
+          try {
+            const errRes = await fetch(finalUrl);
+            if (!errRes.ok) {
+              const errJson = await errRes.json().catch(() => ({}));
+              if (errJson.code === 'auth_failed') {
+                setStatus('error','Error');
+                showAlert(errJson.error || 'Wrong username or password');
+                userInput.focus();
+                cleanup();
+                if(!videoBox.contains(placeholderContent)) videoBox.appendChild(placeholderContent);
+                connectBtn.disabled=false;
+                stopBtn.disabled=true;
+                fullscreenBtn.disabled=true;
+                return;
+              } else if (errJson.error) {
+                setStatus('error','Error');
+                showAlert(errJson.error);
+                return;
+              }
+            }
+          } catch(ex){}
+        }
+        setStatus('error','Error');
+        showAlert('Could not load. Check camera connectivity, credentials, and network settings.');
+      }
+    };
     img.src = finalUrl;
     videoBox.appendChild(img);
     currentMedia=img;
@@ -491,7 +569,37 @@ function startPreview(){
       const test=new Image();
       const sep=finalUrl.includes('?')?'&':'?';
       test.onload=()=>{img.src=finalUrl+sep+"t="+Date.now();setStatus('live','Live');consecutiveErrors=0;};
-      test.onerror=()=>{consecutiveErrors++;if(consecutiveErrors>=3){setStatus('error','Error');showAlert('Could not load. Check camera connectivity, credentials, and network settings.');}};
+      test.onerror=async ()=>{
+        consecutiveErrors++;
+        if(consecutiveErrors>=2){
+          if (connMode === 'proxy') {
+            try {
+              const errRes = await fetch(finalUrl);
+              if (!errRes.ok) {
+                const errJson = await errRes.json().catch(() => ({}));
+                if (errJson.code === 'auth_failed') {
+                  setStatus('error','Error');
+                  showAlert(errJson.error || 'Wrong username or password');
+                  userInput.focus();
+                  if(snapshotTimer){clearInterval(snapshotTimer);snapshotTimer=null;}
+                  if(currentMedia){currentMedia.remove();currentMedia=null;}
+                  if(!videoBox.contains(placeholderContent)) videoBox.appendChild(placeholderContent);
+                  connectBtn.disabled=false;
+                  stopBtn.disabled=true;
+                  fullscreenBtn.disabled=true;
+                  return;
+                } else if (errJson.error) {
+                  setStatus('error','Error');
+                  showAlert(errJson.error);
+                  return;
+                }
+              }
+            } catch(ex){}
+          }
+          setStatus('error','Error');
+          showAlert('Could not load. Check camera connectivity, credentials, and network settings.');
+        }
+      };
       test.src=finalUrl+sep+"t="+Date.now();
     };
     loadSnap();
@@ -517,7 +625,9 @@ editManualChk.addEventListener('change',()=>{
   generatedUrl.readOnly=!manualEdit;
   if(!manualEdit) generateUrl();
 });
-copyBtn.addEventListener('click',()=>{navigator.clipboard.writeText(generatedUrl.value).catch(()=>{});});
+copyBtn.addEventListener('click',()=>{
+  navigator.clipboard.writeText(cleanGeneratedUrl || generatedUrl.value).catch(()=>{});
+});
 
 togglePass.addEventListener('click',()=>{
   if(passInput.type==='password'){
@@ -565,6 +675,10 @@ camForm.addEventListener('submit',e=>{
 
 stopBtn.addEventListener('click',()=>{
   cleanup();
+  if(clearPassChk.checked) {
+    passInput.value = '';
+    generateUrl();
+  }
   if(!videoBox.contains(placeholderContent)) videoBox.appendChild(placeholderContent);
   setStatus('stopped','Stopped');
   connectBtn.disabled=false;
